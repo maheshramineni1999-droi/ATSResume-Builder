@@ -30,6 +30,13 @@ const SECTION_TITLES = {
   education: 'Education',
   certifications: 'Certifications',
 }
+const KEYWORD_STOPWORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'from', 'have',
+  'in', 'into', 'is', 'it', 'of', 'on', 'or', 'our', 'that', 'the', 'their',
+  'this', 'to', 'using', 'was', 'were', 'with', 'you', 'your', 'years', 'year',
+  'ability', 'experience', 'including', 'preferred', 'required', 'requirements',
+  'role', 'skills', 'such', 'team', 'well', 'will', 'work', 'working',
+])
 const ACTION_VERBS = new Set([
   'architected', 'automated', 'built', 'collaborated', 'consolidated', 'created', 'cut',
   'decreased', 'delivered', 'deployed', 'designed', 'developed', 'drove', 'eliminated',
@@ -43,7 +50,7 @@ const ACTION_VERBS = new Set([
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const emptyEntry = (section) => {
   const common = { id: newId(), visible: true }
-  if (section === 'skills') return { ...common, category: 'New Category', items: '' }
+  if (section === 'skills') return { ...common, category: '', items: '' }
   if (section === 'experience') return { ...common, role: '', company: '', location: '', startDate: '', endDate: '', bullets: [''] }
   if (section === 'projects') return { ...common, name: '', techStack: '', link: '', startDate: '', endDate: '', bullets: [''] }
   if (section === 'education') return { ...common, institution: '', degree: '', location: '', startDate: '', endDate: '', details: '' }
@@ -135,7 +142,7 @@ function createBlankResume(title = 'Untitled Resume') {
     ...sample,
     id: newId(),
     title,
-    personal: { fullName: 'Your Full Name', roleTitle: 'Target Role Title', email: '', phone: '', location: '', linkedin: '', github: '' },
+    personal: { fullName: '', roleTitle: '', email: '', phone: '', location: '', linkedin: '', github: '' },
     summary: '',
     skills: [emptyEntry('skills')],
     experience: [],
@@ -239,6 +246,9 @@ function getVisibleText(resume) {
           lines.push(`${entry.role} | ${entry.company} | ${entry.startDate} – ${entry.endDate}`)
         } else if (section === 'projects') {
           lines.push(`${entry.name}${entry.techStack ? ` | ${entry.techStack}` : ''}`)
+          const dateRange = [entry.startDate, entry.endDate].filter(Boolean).join(' – ')
+          const metadata = [dateRange, entry.link].filter(Boolean)
+          if (metadata.length) lines.push(metadata.join(' | '))
         } else if (section === 'education') {
           lines.push(`${entry.institution} | ${entry.degree} | ${entry.startDate} – ${entry.endDate}`)
         } else {
@@ -252,6 +262,11 @@ function getVisibleText(resume) {
     }
   }
   return lines.join('\n').trim()
+}
+
+function extractKeywords(text) {
+  const words = text.toLowerCase().match(/[a-z0-9]+(?:[./-][a-z0-9]+)*(?:[+#]+)?/g) || []
+  return [...new Set(words.filter((word) => word.length > 1 && !KEYWORD_STOPWORDS.has(word)))]
 }
 
 function scoreResume(resume, jobDescription) {
@@ -282,12 +297,9 @@ function scoreResume(resume, jobDescription) {
     { label: 'Standard ATS Date Format', points: datedEntries.length ? Math.max(0, 10 - brokenDates.length * 4) : 0, max: 10, detail: brokenDates.length ? `${brokenDates.length} entry dates need MMM YYYY or Present format.` : 'Visible entries use standard date formats.' },
   ]
   const score = checks.reduce((sum, check) => sum + check.points, 0)
-  const terms = [...new Set((jobDescription.toLowerCase().match(/[a-z][a-z0-9+#./-]{1,24}/g) || []).filter((term) => !['experience', 'skills', 'required', 'working', 'years', 'with', 'the'].includes(term)))].slice(0, 30)
-  const text = getVisibleText(resume).toLowerCase()
-  const matched = terms.filter((term) => {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(text)
-  })
+  const terms = extractKeywords(jobDescription).slice(0, 30)
+  const resumeWords = new Set(extractKeywords(getVisibleText(resume)))
+  const matched = terms.filter((term) => resumeWords.has(term))
   return { score, checks, matched, missing: terms.filter((term) => !matched.includes(term)), total: terms.length }
 }
 
@@ -304,6 +316,7 @@ function App() {
   const [toast, setToast] = useState('')
   const fileInput = useRef(null)
   const previewRef = useRef(null)
+  const paperViewportRef = useRef(null)
   const dragSectionIndex = useRef(null)
   const dragEntryInfo = useRef(null)
   const { resumes, activeId } = history.present
@@ -322,12 +335,18 @@ function App() {
 
   useEffect(() => {
     const resize = () => {
-      if (previewRef.current) setFitScale(Math.max(0.45, Math.min(1, (previewRef.current.clientWidth - 48) / 794)))
+      const viewport = paperViewportRef.current
+      if (!viewport) return
+      const styles = window.getComputedStyle(viewport)
+      const availableWidth = viewport.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight)
+      if (availableWidth > 0) setFitScale(Math.min(1, availableWidth / 794))
     }
     resize()
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
+    const observer = new ResizeObserver(resize)
+    if (previewRef.current) observer.observe(previewRef.current)
+    if (paperViewportRef.current) observer.observe(paperViewportRef.current)
+    return () => observer.disconnect()
+  }, [plainTextMode])
 
   useEffect(() => {
     if (!toast) return undefined
@@ -341,7 +360,12 @@ function App() {
   const updateEntry = (section, id, updates) => patchResume({
     [section]: (activeResume[section] || []).map((entry) => entry.id === id ? { ...entry, ...updates } : entry),
   })
-  const addEntry = (section) => patchResume({ [section]: [...(activeResume[section] || []), emptyEntry(section)] })
+  const addEntry = (section) => {
+    const entry = emptyEntry(section)
+    setExpandedEntries((current) => ({ ...current, [entry.id]: true }))
+    setExpandedSections((current) => ({ ...current, [section]: true }))
+    patchResume({ [section]: [...(activeResume[section] || []), entry] })
+  }
   const moveEntry = (section, index, delta) => {
     const list = [...(activeResume[section] || [])]
     const target = index + delta
@@ -419,14 +443,21 @@ function App() {
       dispatch({ type: 'IMPORT', resume: imported })
       setToast('Resume imported')
     } catch (error) {
-      setToast(error instanceof Error ? `Import failed: ${error.message}` : 'Could not import this JSON file')
+      console.error('Could not import resume JSON', error)
+      setToast('Import failed: choose a valid resume JSON file.')
     }
+  }
+
+  const resetActiveToSample = () => {
+    if (!window.confirm('Replace your current resume with the sample template?')) return
+    dispatch({ type: 'RESET_ACTIVE' })
+    setToast('Active resume replaced with the sample template')
   }
 
   return (
     <div className="resume-builder">
       <header className="mobile-topbar no-print">
-        <div className="builder-brand"><span>Aja</span><div><strong>ATSResume</strong></div></div>
+        <div className="builder-brand"><span>ATS</span><div><strong>ATSResume</strong></div></div>
         <div className="mobile-pane-switch">
           <button type="button" className={mobilePane === 'editor' ? 'selected' : ''} onClick={() => setMobilePane('editor')}>Editor</button>
           <button type="button" className={mobilePane === 'preview' ? 'selected' : ''} onClick={() => setMobilePane('preview')}>Preview ({ats.score}%)</button>
@@ -434,14 +465,14 @@ function App() {
       </header>
       <div className="builder-workspace">
         <nav className="builder-nav no-print" aria-label="Builder sections">
-          <div className="nav-brand"><span>Aja</span></div>
+          <div className="nav-brand"><span>ATS</span></div>
           {[['content', 'Content', FileText], ['customize', 'Customize', SlidersHorizontal], ['ats', 'ATS Check', ShieldCheck], ['resumes', 'Resumes', FolderOpen]].map(([id, label, Icon]) => (
             <button type="button" key={id} className={tab === id ? 'selected' : ''} onClick={() => { setTab(id); setMobilePane('editor') }}>
               <Icon size={20} strokeWidth={1.8} />
               <span>{label}</span>{id === 'ats' && <span className="nav-score">{ats.score}%</span>}
             </button>
           ))}
-          <button type="button" className="nav-sample" onClick={() => dispatch({ type: 'RESET_ACTIVE' })} title="Reset to sample resume">
+          <button type="button" className="nav-sample" onClick={resetActiveToSample} title="Reset to sample resume">
             <RotateCcw size={17} /><span>Sample</span>
           </button>
         </nav>
@@ -486,7 +517,7 @@ function App() {
               </div>
             </div>
             <div className="preview-tools">
-              <div className="zoom-controls">{['75', '100', 'fit'].map((value) => <button type="button" key={value} className={zoom === value ? 'selected' : ''} onClick={() => setZoom(value)}>{value === 'fit' ? 'Fit' : `${value}%`}</button>)}</div>
+              <div className="zoom-controls">{['75', '100', 'fit'].map((value) => <button type="button" key={value} className={zoom === value ? 'selected' : ''} disabled={plainTextMode} onClick={() => setZoom(value)}>{value === 'fit' ? 'Fit' : `${value}%`}</button>)}</div>
               <button type="button" className={plainTextMode ? 'selected' : ''} onClick={() => setPlainTextMode(!plainTextMode)}><FileCode2 size={14} />{plainTextMode ? 'Paper Preview' : 'ATS Plain Text'}</button>
               {plainTextMode && <button type="button" onClick={copyPlainText}><Copy size={14} />Copy</button>}
               <button type="button" className="icon-toolbar-button" onClick={exportJson} title="Export Resume JSON"><Download size={16} /></button>
@@ -495,7 +526,7 @@ function App() {
               <button type="button" className="primary-button print-button" onClick={() => window.print()}><Printer size={15} />Download ATS PDF</button>
             </div>
           </div>
-          {plainTextMode ? <pre className="plain-text-preview">{getVisibleText(activeResume)}</pre> : <div className="paper-viewport">
+          {plainTextMode ? <pre className="plain-text-preview">{getVisibleText(activeResume)}</pre> : <div className="paper-viewport" ref={paperViewportRef}>
             <article className="resume-paper" style={{
               '--paper-font': settings.fontFamily,
               '--paper-size': `${settings.fontSize}pt`,
@@ -515,7 +546,7 @@ function App() {
           </div>}
         </main>
       </div>
-      {toast && <div className="builder-toast no-print" role="status">{toast}</div>}
+      {toast && <div className="builder-toast no-print" role={toast.startsWith('Import failed:') ? 'alert' : 'status'}>{toast}</div>}
     </div>
   )
 }

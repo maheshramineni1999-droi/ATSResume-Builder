@@ -464,7 +464,7 @@ function App() {
 
   return (
     <div className="resume-builder">
-      <header className="mobile-topbar no-print">
+      <header className="builder-topbar mobile-topbar no-print">
         <div className="builder-brand"><span>ATS</span><div><strong>ATSResume</strong></div></div>
         <div className="mobile-pane-switch">
           <button type="button" className={mobilePane === 'editor' ? 'selected' : ''} onClick={() => setMobilePane('editor')}>Editor</button>
@@ -530,7 +530,14 @@ function App() {
               {plainTextMode && <button type="button" onClick={copyPlainText}><Copy size={14} />Copy</button>}
               <button type="button" className="icon-toolbar-button" onClick={exportJson} title="Export Resume JSON"><Download size={16} /></button>
               <button type="button" className="icon-toolbar-button" onClick={() => fileInput.current?.click()} title="Import Resume JSON"><Upload size={16} /></button>
-              <input ref={fileInput} className="visually-hidden" type="file" accept="application/json,.json" onChange={importJson} />
+              <input
+                ref={fileInput}
+                className="visually-hidden"
+                type="file"
+                accept="application/json,.json"
+                aria-label="Import resume from JSON file"
+                onChange={importJson}
+              />
               <button type="button" className="primary-button print-button" onClick={() => window.print()}><Printer size={15} />Download ATS PDF</button>
             </div>
           </div>

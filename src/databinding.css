@@ -813,10 +813,6 @@
   }
 }
 
-.mobile-topbar {
-  display: none;
-}
-
 .builder-nav {
   flex-basis: 84px;
   padding: 14px 8px;
@@ -1050,10 +1046,6 @@
   color: #4f46e5;
   background: #fff;
   border-color: #c7d2fe;
-}
-
-.builder-topbar {
-  display: none;
 }
 
 .preview-toolbar {

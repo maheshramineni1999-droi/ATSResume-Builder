@@ -328,7 +328,7 @@ function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(history.present))
-    } catch (error) {
+    } catch {
       console.error('Could not save resume data locally', error)
     }
   }, [history.present])
@@ -433,18 +433,26 @@ function App() {
 
   const importJson = async (event) => {
     const file = event.target.files?.[0]
-    event.target.value = ''
     if (!file) return
     try {
       const imported = JSON.parse(await file.text())
-      if (!imported || typeof imported !== 'object' || !imported.personal || !Array.isArray(imported.sectionOrder)) {
+      if (
+        !imported ||
+        typeof imported !== 'object' ||
+        Array.isArray(imported) ||
+        !imported.personal ||
+        typeof imported.personal !== 'object' ||
+        !Array.isArray(imported.sectionOrder)
+      ) {
         throw new Error('Invalid resume format')
       }
       dispatch({ type: 'IMPORT', resume: imported })
       setToast('Resume imported')
-    } catch (error) {
-      console.error('Could not import resume JSON', error)
-      setToast('Import failed: choose a valid resume JSON file.')
+    } catch {
+      window.alert('Invalid resume JSON file. Please upload a valid exported resume.')
+      setToast('Invalid resume JSON. Please upload a valid exported resume.')
+    } finally {
+      event.target.value = ''
     }
   }
 
@@ -546,7 +554,7 @@ function App() {
           </div>}
         </main>
       </div>
-      {toast && <div className="builder-toast no-print" role={toast.startsWith('Import failed:') ? 'alert' : 'status'}>{toast}</div>}
+      {toast && <div className="builder-toast no-print" role={toast.startsWith('Invalid resume JSON') ? 'alert' : 'status'}>{toast}</div>}
     </div>
   )
 }

@@ -1384,6 +1384,24 @@
   }
 }
 
+@media (max-width: 480px) {
+  .section-toggle {
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  .section-toggle h2 {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .builder-toast {
+    right: 12px;
+    bottom: 70px;
+  }
+}
+
 @media print {
   .resume-builder {
     display: block;
